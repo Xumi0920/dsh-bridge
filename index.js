@@ -19,15 +19,15 @@ export const Config = z.object({
     .description("DeepSeek API key used by the peer headless. Stored in the DSH settings service.")
     .default("")
     .volatile(),
-  peer: z.string().description("Display name of the peer.").default("g16").volatile(),
-  sshHost: z.string().description("SSH host or MagicDNS name of the peer.").default("g16").volatile(),
-  sshUser: z.string().description("Optional SSH user; empty = use ssh config.").default("").volatile(),
-  sshIdentityFile: z.string().description("Optional SSH private key path; empty = use ssh config.").default("").volatile(),
-  remoteWrapper: z.string().description("PowerShell headless wrapper path on the peer.").default("C:\\dsh-bridge\\run-headless.ps1").volatile(),
-  remoteRepo: z.string().description("Peer DSH workspace path.").default("G:\\DSH WORK").volatile(),
-  timeoutMs: z.number().step(1000).min(5000).max(600000).description("Task timeout in milliseconds.").default(180000).volatile(),
-  maxOutputBytes: z.number().step(1024).min(1024).max(1048576).description("Maximum captured stdout/stderr bytes.").default(262144).volatile(),
-  settingsPort: z.number().step(1).min(0).max(65535).description("Local fallback settings page port; 0 disables it.").default(8797).volatile(),
+  peer: z.string().description("Display name of the peer.").default("g16"),
+  sshHost: z.string().description("SSH host or MagicDNS name of the peer.").default("g16"),
+  sshUser: z.string().description("Optional SSH user; empty = use ssh config.").default(""),
+  sshIdentityFile: z.string().description("Optional SSH private key path; empty = use ssh config.").default(""),
+  remoteWrapper: z.string().description("PowerShell headless wrapper path on the peer.").default("C:\\dsh-bridge\\run-headless.ps1"),
+  remoteRepo: z.string().description("Peer DSH workspace path.").default("G:\\DSH WORK"),
+  timeoutMs: z.number().step(1000).min(5000).max(600000).description("Task timeout in milliseconds.").default(180000),
+  maxOutputBytes: z.number().step(1024).min(1024).max(1048576).description("Maximum captured stdout/stderr bytes.").default(262144),
+  settingsPort: z.number().step(1).min(0).max(65535).description("Local fallback settings page port; 0 disables it.").default(8797),
 });
 
 const DEFAULTS = {

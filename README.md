@@ -12,9 +12,10 @@ The same plugin can be installed on both machines:
 
 ## Native settings (v0.3)
 
-The key and all connection fields are declared in the plugin's exported
-`Config` schema. The plugin's client half registers the bundle-configuration
-slot on its own detail page, so the form lives on:
+The **API key** is the only native setting: it is declared as a volatile
+`apiKey` field with `role('secret')` in the plugin's exported `Config` schema.
+The plugin's client half registers the bundle-configuration slot on its own
+detail page, so the form lives on:
 
 ```text
 左侧「插件」→ 已安装 → dsh-bridge → 详情页顶部「DSH Bridge」配置区
@@ -25,12 +26,14 @@ configuration slot passes no `form` prop to a bundle-level page, so the plugin
 owns its `ctx.configForms.get('dsh-bridge')` scope directly; this is why the
 form only appears after the plugin's `client.js` is loaded.
 
-The API key field uses `role('secret')`; it is stored by the DSH settings
-service and is not returned by form responses. The plugin reads the live
-`.get()` value on every call, so a saved key applies without a restart.
-Connection fields are also re-read on every `bridge_status` / `bridge_run`, so
-they apply immediately; `settingsPort` needs a restart because it binds a
-listener.
+The key is stored by the DSH settings service and is not returned by form
+responses. The plugin reads the live `.get()` value on every call, so a saved
+key applies without a restart. The form deliberately exposes **only** the key:
+`peer`, `sshHost`, `sshUser`, `sshIdentityFile`, `remoteWrapper`, `remoteRepo`,
+`timeoutMs`, `maxOutputBytes`, and `settingsPort` are deployment configuration,
+not user settings, and live in `cordis.patch.yml`. Keeping them out of the
+settings document prevents a key save from overwriting the peer's connection
+values with schema defaults.
 
 If the form is still absent after installing or upgrading the package, fully
 quit and restart DSH (a plugin toggle may not rebuild the browser bundle). If
@@ -85,9 +88,13 @@ If the peer clones this repo from GitHub, use the clone path instead:
 
 ## Configure
 
-Edit the dsh-bridge entry in the DSH Plugins page. The fields are:
+Use the plugin detail page for the secret key:
 
-- `apiKey` — native settings key (secret)
+- `apiKey` — native settings key (secret, write-only)
+
+Deployment fields live in the bundle's `cordis.patch.yml` (or a profile patch
+override), not in the native form:
+
 - `peer` / `sshHost` / `sshUser` / `sshIdentityFile`
 - `remoteWrapper` / `remoteRepo`
 - `timeoutMs` / `maxOutputBytes` (default 262144)

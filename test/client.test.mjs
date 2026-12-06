@@ -90,7 +90,7 @@ test("client bundle still registers the slot when configForms is not ready yet",
   assert.equal(registered.key, "dsh-bridge");
 });
 
-test("config form renders the secret key field and connection fields", () => {
+test("config form renders only the secret key field", () => {
   const react = {
     createElement: (type, props, ...children) => {
       if (typeof type === "function") return type({ ...(props || {}) });
@@ -133,6 +133,6 @@ test("config form renders the secret key field and connection fields", () => {
   const text = JSON.stringify(tree, (_key, value) => (typeof value === "function" ? "[fn]" : value));
   assert.match(text, /dsh-bridge-api-key/);
   assert.match(text, /DEEPSEEK_API_KEY/);
-  assert.match(text, /dsh-bridge-sshHost/);
-  assert.match(text, /dsh-bridge-timeoutMs/);
+  assert.doesNotMatch(text, /dsh-bridge-sshHost/);
+  assert.doesNotMatch(text, /dsh-bridge-timeoutMs/);
 });
