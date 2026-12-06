@@ -13,11 +13,15 @@ The same plugin can be installed on both machines:
 ## Native settings (v0.3)
 
 The key and all connection fields are declared in the plugin's exported
-`Config` schema. Edit them in the DSH Plugins page:
+`Config` schema. Open the plugin detail page and use the native configuration
+section there:
 
 ```text
-设置 → 插件 → dsh-bridge
+左侧「插件」→ 已安装 → dsh-bridge → 配置区
 ```
+
+This is the Plugins page, not Settings → Built-in plugins. The configuration
+section renders between the plugin description and its row list.
 
 The API key field uses `role('secret')`; it is stored by the DSH settings
 service and is not returned by form responses. The plugin reads the live

@@ -1,14 +1,16 @@
 {
   "name": "dsh-bridge",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "private": true,
   "type": "module",
   "description": "Symmetric DSH bridge over SSH/Tailscale: native settings, status, and headless delegation.",
   "exports": {
-    ".": "./index.js"
+    ".": "./index.js",
+    "./client": "./client.js"
   },
   "files": [
     "index.js",
+    "client.js",
     "settings.html",
     "cordis.patch.yml",
     "remote",
@@ -24,6 +26,11 @@
   "dsh": {
     "bundle": {
       "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": []
     }
   },
   "scripts": {
