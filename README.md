@@ -15,11 +15,9 @@ The same plugin can be installed on both machines:
 The plugin now owns the peer API key, so you do not have to edit Windows
 environment variables on the peer.
 
-1. Open the DSH sidebar entry **DSH Bridge**, or open:
-
-   ```text
-   http://127.0.0.1:8797/dsh-bridge/settings
-   ```
+1. Open **DSH Settings -> Plugins -> DSH Bridge**.
+   The local fallback page is also available at
+   `http://127.0.0.1:8797/dsh-bridge/settings`.
 
 2. Paste the DeepSeek API key and click **保存**.
 3. Use **测试连接** to check SSH and credential state.

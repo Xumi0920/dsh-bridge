@@ -302,10 +302,82 @@ function readBody(req, limit = 16384) {
         try { req.destroy(); } catch {}
         return;
       }
-      chunks.push(chunk);
+      chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
     });
     req.on("end", () => resolve(Buffer.concat(chunks).toString("utf8")));
     req.on("error", reject);
+  });
+}
+
+function registerWebRoutes(ctx, cfg) {
+  let web;
+  try { web = ctx.get("webServer"); } catch { web = undefined; }
+  if (!web || typeof web.register !== "function") {
+    log(ctx, "warn", "webServer unavailable; native settings tab routes disabled");
+    return;
+  }
+
+  const add = (path, handler) => {
+    try {
+      if (typeof ctx.effect === "function") {
+        ctx.effect(() => web.register({ kind: "exact", path, handler }), "dsh-bridge: " + path);
+      } else {
+        web.register({ kind: "exact", path, handler });
+      }
+    } catch (error) {
+      log(ctx, "warn", "route " + path + " failed: " + String(error?.message || error));
+    }
+  };
+
+  add("/dsh-bridge/api/status", async (req, res) => {
+    if ((req.method || "GET").toUpperCase() !== "GET") {
+      sendJson(res, 405, { ok: false, error: "GET only" });
+      return;
+    }
+    sendJson(res, 200, {
+      ok: true,
+      peer: cfg.peer,
+      hasKey: Boolean(readApiKey(cfg)),
+      settingsPort: cfg.settingsPort,
+    });
+  });
+
+  add("/dsh-bridge/api/key", async (req, res) => {
+    if (req.method === "POST") {
+      try {
+        const raw = await readBody(req);
+        const payload = JSON.parse(raw || "{}");
+        const apiKey = typeof payload.key === "string" ? payload.key.trim() : "";
+        if (apiKey.length < 8 || apiKey.length > 512) {
+          sendJson(res, 400, { ok: false, error: "key length must be 8-512" });
+          return;
+        }
+        saveApiKey(cfg, apiKey);
+        sendJson(res, 200, { ok: true, configured: true });
+      } catch (error) {
+        sendJson(res, 400, { ok: false, error: String(error?.message || error) });
+      }
+      return;
+    }
+    if (req.method === "DELETE") {
+      clearApiKey(cfg);
+      sendJson(res, 200, { ok: true, configured: false });
+      return;
+    }
+    sendJson(res, 405, { ok: false, error: "POST or DELETE only" });
+  });
+
+  add("/dsh-bridge/api/test", async (req, res) => {
+    if (req.method !== "POST") {
+      sendJson(res, 405, { ok: false, error: "POST only" });
+      return;
+    }
+    try {
+      const status = await statusImpl(cfg);
+      sendJson(res, 200, status);
+    } catch (error) {
+      sendJson(res, 500, { ok: false, error: String(error?.message || error) });
+    }
   });
 }
 
@@ -414,6 +486,8 @@ export function apply(ctx, config = {}) {
   } else {
     log(ctx, "warn", "tools service unavailable; bridge tools not registered");
   }
+
+  registerWebRoutes(ctx, cfg);
 
   try {
     startSettingsServer(ctx, cfg);

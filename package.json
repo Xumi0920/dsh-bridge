@@ -1,6 +1,6 @@
 {
   "name": "dsh-bridge",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "private": true,
   "type": "module",
   "description": "Symmetric DSH bridge over SSH/Tailscale: status, headless delegation, and key settings.",
