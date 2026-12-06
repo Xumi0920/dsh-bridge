@@ -136,7 +136,8 @@ function createStatusTool(cfg) {
     },
     async execute() {
       const started = Date.now();
-      const remote = "powershell -NoProfile -ExecutionPolicy Bypass -File " + psQuote(cfg.remoteWrapper) + " -Status";
+      const repoArg = cfg.remoteRepo ? " -Repo " + psQuote(cfg.remoteRepo) : "";
+      const remote = "powershell -NoProfile -ExecutionPolicy Bypass -File " + psQuote(cfg.remoteWrapper) + " -Status" + repoArg;
       const result = await runSsh(cfg, remote, { timeoutMs: Math.min(cfg.timeoutMs, 60000) });
       const base = {
         ok: false,
@@ -200,6 +201,7 @@ function createRunTool(cfg) {
       }
 
       const parts = ["powershell -NoProfile -ExecutionPolicy Bypass -File " + psQuote(cfg.remoteWrapper)];
+      if (cfg.remoteRepo) parts.push("-Repo", psQuote(cfg.remoteRepo));
       if (args.json) parts.push("-Json");
       if (args.sessionId) parts.push("-SessionId", psQuote(args.sessionId));
       const remote = parts.join(" ");
