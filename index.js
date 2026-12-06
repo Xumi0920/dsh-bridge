@@ -208,8 +208,23 @@ function parseJsonObject(text) {
   try { return JSON.parse(text.slice(first, last + 1)); } catch { return null; }
 }
 
-async function statusImpl(cfg, config) {
+async function statusImpl(config) {
   const started = Date.now();
+  let cfg;
+  try {
+    cfg = normalizeConfig(config);
+  } catch (error) {
+    return {
+      ok: false,
+      peer: "",
+      sshHost: "",
+      ssh: "failed",
+      localCredential: "missing",
+      credential: "missing",
+      error: String(error?.message || error),
+      durationMs: Date.now() - started,
+    };
+  }
   const localKey = readApiKey(cfg, config);
   const keySource = getConfigApiKey(config) ? "settings" : (localKey ? "plugin-local" : "missing");
   const repoArg = cfg.remoteRepo ? " -Repo " + psQuote(cfg.remoteRepo) : "";
@@ -253,7 +268,26 @@ async function statusImpl(cfg, config) {
   };
 }
 
-async function runImpl(cfg, config, args) {
+async function runImpl(config, args) {
+  const started = Date.now();
+  let cfg;
+  try {
+    cfg = normalizeConfig(config);
+  } catch (error) {
+    return {
+      ok: false,
+      peer: "",
+      sshHost: "",
+      exitCode: -1,
+      timedOut: false,
+      truncated: false,
+      durationMs: Date.now() - started,
+      credentialSource: "missing",
+      stdout: "",
+      stderr: "",
+      error: String(error?.message || error),
+    };
+  }
   const localKey = readApiKey(cfg, config);
   const keySource = getConfigApiKey(config) ? "settings" : (localKey ? "plugin-local" : "missing");
   const payload = { task: args.task };
@@ -265,7 +299,7 @@ async function runImpl(cfg, config, args) {
   if (cfg.remoteRepo) parts.push("-Repo", psQuote(cfg.remoteRepo));
   parts.push("-Protocol", "json");
 
-  const started = Date.now();
+  const startedSsh = Date.now();
   const result = await runSsh(cfg, parts.join(" "), {
     input: JSON.stringify(payload),
     timeoutMs: args.timeoutMs || cfg.timeoutMs,
@@ -278,14 +312,14 @@ async function runImpl(cfg, config, args) {
     exitCode: result.code,
     timedOut: result.timedOut,
     truncated: result.truncated,
-    durationMs: Date.now() - started,
+    durationMs: Date.now() - startedSsh,
     credentialSource: localKey ? keySource : "peer-env-or-missing",
     stdout: result.stdout,
     stderr: result.stderr,
   };
 }
 
-function createStatusTool(cfg, config) {
+function createStatusTool(config) {
   return {
     name: "bridge_status",
     description:
@@ -296,12 +330,12 @@ function createStatusTool(cfg, config) {
       render: (_args, value) => [{ type: "text", text: JSON.stringify(value, null, 2) }],
     },
     async execute() {
-      return statusImpl(cfg, config);
+      return statusImpl(config);
     },
   };
 }
 
-function createRunTool(cfg, config) {
+function createRunTool(config) {
   return {
     name: "bridge_run",
     description:
@@ -323,12 +357,13 @@ function createRunTool(cfg, config) {
     },
     async execute(args = {}) {
       const task = typeof args.task === "string" ? args.task : "";
-      if (!task.trim()) return { ok: false, error: "task is required", peer: cfg.peer };
-      if (task.length > 100000) return { ok: false, error: "task is too large (max 100000 chars)", peer: cfg.peer };
+      const peer = String(readValue(config.peer, ""));
+      if (!task.trim()) return { ok: false, error: "task is required", peer };
+      if (task.length > 100000) return { ok: false, error: "task is too large (max 100000 chars)", peer };
       if (args.sessionId && !/^[A-Za-z0-9._-]{1,128}$/.test(args.sessionId)) {
-        return { ok: false, error: "invalid sessionId", peer: cfg.peer };
+        return { ok: false, error: "invalid sessionId", peer };
       }
-      return runImpl(cfg, config, { ...args, task });
+      return runImpl(config, { ...args, task });
     },
   };
 }
@@ -361,77 +396,6 @@ function readBody(req, limit = 16384) {
   });
 }
 
-function registerWebRoutes(ctx, cfg) {
-  let web;
-  try { web = ctx.get("webServer"); } catch { web = undefined; }
-  if (!web || typeof web.register !== "function") {
-    log(ctx, "warn", "webServer unavailable; native settings tab routes disabled");
-    return;
-  }
-
-  const add = (path, handler) => {
-    try {
-      if (typeof ctx.effect === "function") {
-        ctx.effect(() => web.register({ kind: "exact", path, handler }), "dsh-bridge: " + path);
-      } else {
-        web.register({ kind: "exact", path, handler });
-      }
-    } catch (error) {
-      log(ctx, "warn", "route " + path + " failed: " + String(error?.message || error));
-    }
-  };
-
-  add("/dsh-bridge/api/status", async (req, res) => {
-    if ((req.method || "GET").toUpperCase() !== "GET") {
-      sendJson(res, 405, { ok: false, error: "GET only" });
-      return;
-    }
-    sendJson(res, 200, {
-      ok: true,
-      peer: cfg.peer,
-      hasKey: Boolean(readApiKey(cfg)),
-      settingsPort: cfg.settingsPort,
-    });
-  });
-
-  add("/dsh-bridge/api/key", async (req, res) => {
-    if (req.method === "POST") {
-      try {
-        const raw = await readBody(req);
-        const payload = JSON.parse(raw || "{}");
-        const apiKey = typeof payload.key === "string" ? payload.key.trim() : "";
-        if (apiKey.length < 8 || apiKey.length > 512) {
-          sendJson(res, 400, { ok: false, error: "key length must be 8-512" });
-          return;
-        }
-        saveApiKey(cfg, apiKey);
-        sendJson(res, 200, { ok: true, configured: true });
-      } catch (error) {
-        sendJson(res, 400, { ok: false, error: String(error?.message || error) });
-      }
-      return;
-    }
-    if (req.method === "DELETE") {
-      clearApiKey(cfg);
-      sendJson(res, 200, { ok: true, configured: false });
-      return;
-    }
-    sendJson(res, 405, { ok: false, error: "POST or DELETE only" });
-  });
-
-  add("/dsh-bridge/api/test", async (req, res) => {
-    if (req.method !== "POST") {
-      sendJson(res, 405, { ok: false, error: "POST only" });
-      return;
-    }
-    try {
-      const status = await statusImpl(cfg);
-      sendJson(res, 200, status);
-    } catch (error) {
-      sendJson(res, 500, { ok: false, error: String(error?.message || error) });
-    }
-  });
-}
 
 function startSettingsServer(ctx, cfg, config) {
   if (!cfg.settingsPort) return null;
@@ -486,8 +450,23 @@ function startSettingsServer(ctx, cfg, config) {
       }
 
       if (req.method === "POST" && pathname === "/dsh-bridge/test") {
-        const status = await statusImpl(cfg, config);
+        const status = await statusImpl(config);
         sendJson(res, 200, status);
+        return;
+      }
+
+      if (req.method === "POST" && pathname === "/dsh-bridge/run") {
+        const raw = await readBody(req, 200000);
+        let payload;
+        try { payload = JSON.parse(raw || "{}"); } catch { sendJson(res, 400, { ok: false, error: "invalid json" }); return; }
+        const task = typeof payload.task === "string" ? payload.task.trim() : "";
+        if (!task) { sendJson(res, 400, { ok: false, error: "task is required" }); return; }
+        if (task.length > 100000) { sendJson(res, 400, { ok: false, error: "task is too large (max 100000 chars)" }); return; }
+        const sessionId = typeof payload.sessionId === "string" ? payload.sessionId : "";
+        if (sessionId && !/^[A-Za-z0-9._-]{1,128}$/.test(sessionId)) { sendJson(res, 400, { ok: false, error: "invalid sessionId" }); return; }
+        const timeoutMs = Number(payload.timeoutMs) > 0 ? Number(payload.timeoutMs) : undefined;
+        const result = await runImpl(config, { task, json: payload.json === true, sessionId: sessionId || undefined, timeoutMs });
+        sendJson(res, 200, result);
         return;
       }
 
@@ -509,9 +488,9 @@ function startSettingsServer(ctx, cfg, config) {
 }
 
 export function apply(ctx, config = {}) {
-  let cfg;
+  let bootCfg;
   try {
-    cfg = normalizeConfig(config);
+    bootCfg = normalizeConfig(config);
   } catch (error) {
     log(ctx, "error", "invalid config: " + String(error?.message || error));
     return;
@@ -523,9 +502,9 @@ export function apply(ctx, config = {}) {
   if (tools && typeof tools.register === "function") {
     const disposers = [];
     try {
-      disposers.push(tools.register(createStatusTool(cfg, config)));
-      disposers.push(tools.register(createRunTool(cfg, config)));
-      log(ctx, "info", "registered bridge_status and bridge_run for peer " + cfg.peer + " (" + cfg.sshHost + ")");
+      disposers.push(tools.register(createStatusTool(config)));
+      disposers.push(tools.register(createRunTool(config)));
+      log(ctx, "info", "registered bridge_status and bridge_run for peer " + bootCfg.peer + " (" + bootCfg.sshHost + ")");
     } catch (error) {
       log(ctx, "warn", "tool registration failed: " + String(error?.message || error));
     }
@@ -541,7 +520,7 @@ export function apply(ctx, config = {}) {
   }
 
   try {
-    if (cfg.settingsPort > 0) startSettingsServer(ctx, cfg, config);
+    if (bootCfg.settingsPort > 0) startSettingsServer(ctx, bootCfg, config);
   } catch (error) {
     log(ctx, "warn", "settings server failed to start: " + String(error?.message || error));
   }

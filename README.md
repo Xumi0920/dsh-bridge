@@ -13,22 +13,29 @@ The same plugin can be installed on both machines:
 ## Native settings (v0.3)
 
 The key and all connection fields are declared in the plugin's exported
-`Config` schema. Open the plugin detail page and use the native configuration
-section there:
+`Config` schema. The plugin's client half registers the bundle-configuration
+slot on its own detail page, so the form lives on:
 
 ```text
-左侧「插件」→ 已安装 → dsh-bridge → 配置区
+左侧「插件」→ 已安装 → dsh-bridge → 详情页顶部「DSH Bridge」配置区
 ```
 
-This is the Plugins page, not Settings → Built-in plugins. The configuration
-section renders between the plugin description and its row list.
+This is the Plugins page, **not** Settings → Built-in plugins. The bundle
+configuration slot passes no `form` prop to a bundle-level page, so the plugin
+owns its `ctx.configForms.get('dsh-bridge')` scope directly; this is why the
+form only appears after the plugin's `client.js` is loaded.
 
 The API key field uses `role('secret')`; it is stored by the DSH settings
 service and is not returned by form responses. The plugin reads the live
-`.get()` value on every call.
+`.get()` value on every call, so a saved key applies without a restart.
+Connection fields are also re-read on every `bridge_status` / `bridge_run`, so
+they apply immediately; `settingsPort` needs a restart because it binds a
+listener.
 
-If no native key is configured, the plugin falls back to its local secret
-file at `~/.dsh/dsh-bridge/secret.json`. The local fallback page
+If the form is still absent after installing or upgrading the package, fully
+quit and restart DSH (a plugin toggle may not rebuild the browser bundle). If
+no native key is configured, the plugin falls back to its local secret file at
+`~/.dsh/dsh-bridge/secret.json`. The local fallback page
 `http://127.0.0.1:8797/dsh-bridge/settings` is still available when
 `settingsPort` is non-zero, but it is not required.
 
@@ -90,10 +97,37 @@ For the G16 side use:
 
 ```yaml
 peer: as78
-sshHost: as78
+sshHost: as78.tail36f1dc.ts.net
+sshUser: Antia
+sshIdentityFile: 'C:\Users\lzyof\.ssh\as78_ed25519'
 remoteWrapper: 'C:\Users\Antia\dsh-bridge\run-headless.ps1'
-remoteRepo: 'G:\DSH TS'
+remoteRepo: 'G:\DSH\TS'
 ```
+
+For the AS78 side use:
+
+```yaml
+peer: g16
+sshHost: g16
+remoteWrapper: 'C:\dsh-bridge\run-headless.ps1'
+remoteRepo: 'G:\DSH WORK'
+```
+
+`remoteRepo` is the **peer's** workspace, not the local one. A wrong value here
+is the most common cause of a peer that answers `-Status` but fails every task.
+
+## Diagnostics
+
+When the local fallback server is enabled, it exposes a token-guarded
+diagnostic surface (the token is embedded in the settings page HTML):
+
+- `GET /dsh-bridge/status` — local key presence and peer name (no token).
+- `POST /dsh-bridge/test` — run the peer status through this plugin.
+- `POST /dsh-bridge/run` — run one headless task through this plugin; body
+  `{"task":"...","json":true,"sessionId":"...","timeoutMs":180000}`.
+
+These endpoints are bound to `127.0.0.1` and require the `x-bridge-token`
+header. They are for diagnosis only; the agent tools remain the normal path.
 
 ## Peer wrapper
 
