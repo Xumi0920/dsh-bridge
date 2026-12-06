@@ -1,0 +1,10 @@
+- insert:
+    - id: dsh-bridge
+      name: 'dsh-bridge'
+      config:
+        peer: g16
+        sshHost: g16
+        remoteWrapper: 'C:\dsh-bridge\run-headless.ps1'
+        remoteRepo: 'G:\DSH WORK'
+        timeoutMs: 180000
+        maxOutputBytes: 65536
