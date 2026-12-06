@@ -57,7 +57,7 @@ function normalizeConfig(config = {}) {
   cfg.sshExe = String(cfg.sshExe || "ssh").trim();
   cfg.timeoutMs = clampInt(cfg.timeoutMs, 5000, 600000, 180000);
   cfg.maxOutputBytes = clampInt(cfg.maxOutputBytes, 1024, 1024 * 1024, 65536);
-  cfg.settingsPort = clampInt(cfg.settingsPort, 1024, 65535, 8797);
+  cfg.settingsPort = clampInt(cfg.settingsPort, 0, 65535, 8797);
   cfg.secretPath = String(cfg.secretPath || join(homedir(), ".dsh", "dsh-bridge", "secret.json"));
 
   if (!/^[A-Za-z0-9_.@:-]+$/.test(cfg.sshHost)) throw new Error("invalid sshHost");
@@ -382,6 +382,7 @@ function registerWebRoutes(ctx, cfg) {
 }
 
 function startSettingsServer(ctx, cfg) {
+  if (!cfg.settingsPort) return null;
   const token = randomBytes(16).toString("hex");
   const html = SETTINGS_HTML
     .replaceAll("__TOKEN__", token)
@@ -490,7 +491,7 @@ export function apply(ctx, config = {}) {
   registerWebRoutes(ctx, cfg);
 
   try {
-    startSettingsServer(ctx, cfg);
+    if (cfg.settingsPort > 0) startSettingsServer(ctx, cfg);
   } catch (error) {
     log(ctx, "warn", "settings server failed to start: " + String(error?.message || error));
   }
