@@ -51,6 +51,15 @@ if (-not $env:DEEPSEEK_API_KEY -and $userKey) {
     $env:DEEPSEEK_API_KEY = $userKey
 }
 
+if ($credential -ne "present") {
+    [pscustomobject]@{
+        ok    = $false
+        error = "MISSING_CREDENTIAL"
+        hint  = "Set DEEPSEEK_API_KEY as a user environment variable on this peer."
+    } | ConvertTo-Json -Compress
+    exit 3
+}
+
 $reader = New-Object System.IO.StreamReader([Console]::OpenStandardInput(), [Text.Encoding]::UTF8)
 $task = $reader.ReadToEnd()
 if (-not $task.Trim()) {
