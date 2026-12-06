@@ -4,15 +4,43 @@ import { randomBytes } from "node:crypto";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
+import z from "@deepseek-ai/schemastery";
+
+export const name = "dsh-bridge";
+export const inject = ["tools", "settings"];
+
+/**
+ * Native DSH settings schema. The settings page renders these fields under
+ * Plugins; values are Volatile references read with .get().
+ */
+export const Config = z.object({
+  apiKey: z.string()
+    .role("secret")
+    .description("DeepSeek API key used by the peer headless. Stored in the DSH settings service.")
+    .default("")
+    .volatile(),
+  peer: z.string().description("Display name of the peer.").default("g16").volatile(),
+  sshHost: z.string().description("SSH host or MagicDNS name of the peer.").default("g16").volatile(),
+  sshUser: z.string().description("Optional SSH user; empty = use ssh config.").default("").volatile(),
+  sshIdentityFile: z.string().description("Optional SSH private key path; empty = use ssh config.").default("").volatile(),
+  remoteWrapper: z.string().description("PowerShell headless wrapper path on the peer.").default("C:\\dsh-bridge\\run-headless.ps1").volatile(),
+  remoteRepo: z.string().description("Peer DSH workspace path.").default("G:\\DSH WORK").volatile(),
+  timeoutMs: z.number().step(1000).min(5000).max(600000).description("Task timeout in milliseconds.").default(180000).volatile(),
+  maxOutputBytes: z.number().step(1024).min(1024).max(1048576).description("Maximum captured stdout/stderr bytes.").default(262144).volatile(),
+  settingsPort: z.number().step(1).min(0).max(65535).description("Local fallback settings page port; 0 disables it.").default(8797).volatile(),
+});
 
 const DEFAULTS = {
+  apiKey: "",
   peer: "g16",
   sshHost: "g16",
   remoteWrapper: "C:\\dsh-bridge\\run-headless.ps1",
   remoteRepo: "G:\\DSH WORK",
   sshExe: "ssh",
+  sshUser: "",
+  sshIdentityFile: "",
   timeoutMs: 180000,
-  maxOutputBytes: 65536,
+  maxOutputBytes: 262144,
   settingsPort: 8797,
   secretPath: "",
 };
@@ -48,24 +76,41 @@ function escapeHtml(value) {
     .replace(/'/g, "&#39;");
 }
 
+function readValue(value, fallback) {
+  const raw = value && typeof value.get === "function" ? value.get() : value;
+  if (raw === undefined || raw === null || raw === "") return fallback;
+  return raw;
+}
+
+function getConfigApiKey(config) {
+  if (!config) return "";
+  const raw = config.apiKey && typeof config.apiKey.get === "function" ? config.apiKey.get() : config.apiKey;
+  return typeof raw === "string" ? raw.trim() : "";
+}
+
 function normalizeConfig(config = {}) {
-  const cfg = { ...DEFAULTS, ...config };
-  cfg.peer = String(cfg.peer || "peer").trim();
-  cfg.sshHost = String(cfg.sshHost || "").trim();
-  cfg.remoteWrapper = String(cfg.remoteWrapper || "").trim();
-  cfg.remoteRepo = String(cfg.remoteRepo || "").trim();
-  cfg.sshExe = String(cfg.sshExe || "ssh").trim();
-  cfg.timeoutMs = clampInt(cfg.timeoutMs, 5000, 600000, 180000);
-  cfg.maxOutputBytes = clampInt(cfg.maxOutputBytes, 1024, 1024 * 1024, 65536);
-  cfg.settingsPort = clampInt(cfg.settingsPort, 0, 65535, 8797);
-  cfg.secretPath = String(cfg.secretPath || join(homedir(), ".dsh", "dsh-bridge", "secret.json"));
+  const cfg = { ...DEFAULTS };
+  cfg.peer = String(readValue(config.peer, DEFAULTS.peer) || "peer").trim();
+  cfg.sshHost = String(readValue(config.sshHost, DEFAULTS.sshHost) || "").trim();
+  cfg.remoteWrapper = String(readValue(config.remoteWrapper, DEFAULTS.remoteWrapper) || "").trim();
+  cfg.remoteRepo = String(readValue(config.remoteRepo, DEFAULTS.remoteRepo) || "").trim();
+  cfg.sshExe = String(readValue(config.sshExe, DEFAULTS.sshExe) || "ssh").trim();
+  cfg.sshUser = String(readValue(config.sshUser, DEFAULTS.sshUser) || "").trim();
+  cfg.sshIdentityFile = String(readValue(config.sshIdentityFile, DEFAULTS.sshIdentityFile) || "").trim();
+  cfg.timeoutMs = clampInt(readValue(config.timeoutMs, DEFAULTS.timeoutMs), 5000, 600000, 180000);
+  cfg.maxOutputBytes = clampInt(readValue(config.maxOutputBytes, DEFAULTS.maxOutputBytes), 1024, 1024 * 1024, 262144);
+  cfg.settingsPort = clampInt(readValue(config.settingsPort, DEFAULTS.settingsPort), 0, 65535, 8797);
+  cfg.secretPath = String(readValue(config.secretPath, join(homedir(), ".dsh", "dsh-bridge", "secret.json")));
 
   if (!/^[A-Za-z0-9_.@:-]+$/.test(cfg.sshHost)) throw new Error("invalid sshHost");
+  if (cfg.sshUser && !/^[A-Za-z0-9_.-]+$/.test(cfg.sshUser)) throw new Error("invalid sshUser");
   if (!cfg.remoteWrapper) throw new Error("remoteWrapper is required");
   return cfg;
 }
 
-function readApiKey(cfg) {
+function readApiKey(cfg, config) {
+  const fromSettings = getConfigApiKey(config);
+  if (fromSettings) return fromSettings;
   try {
     const payload = JSON.parse(readFileSync(cfg.secretPath, "utf8"));
     return typeof payload.apiKey === "string" ? payload.apiKey.trim() : "";
@@ -96,14 +141,18 @@ function runSsh(cfg, remoteCommand, options = {}) {
   const maxOutputBytes = clampInt(options.maxOutputBytes, 1024, 1024 * 1024, cfg.maxOutputBytes);
 
   return new Promise((resolve) => {
+    const target = cfg.sshUser ? cfg.sshUser + "@" + cfg.sshHost : cfg.sshHost;
     const args = [
       "-o", "BatchMode=yes",
+      "-o", "StrictHostKeyChecking=accept-new",
       "-o", "ConnectTimeout=10",
       "-o", "ServerAliveInterval=15",
       "-o", "ServerAliveCountMax=3",
-      cfg.sshHost,
-      remoteCommand,
     ];
+    if (cfg.sshIdentityFile) {
+      args.push("-i", cfg.sshIdentityFile, "-o", "IdentitiesOnly=yes");
+    }
+    args.push(target, remoteCommand);
     let child;
     try {
       child = spawn(cfg.sshExe, args, { windowsHide: true });
@@ -159,9 +208,10 @@ function parseJsonObject(text) {
   try { return JSON.parse(text.slice(first, last + 1)); } catch { return null; }
 }
 
-async function statusImpl(cfg) {
+async function statusImpl(cfg, config) {
   const started = Date.now();
-  const localKey = readApiKey(cfg);
+  const localKey = readApiKey(cfg, config);
+  const keySource = getConfigApiKey(config) ? "settings" : (localKey ? "plugin-local" : "missing");
   const repoArg = cfg.remoteRepo ? " -Repo " + psQuote(cfg.remoteRepo) : "";
   const remote = "powershell -NoProfile -ExecutionPolicy Bypass -File " + psQuote(cfg.remoteWrapper) + " -Status" + repoArg;
   const result = await runSsh(cfg, remote, { timeoutMs: Math.min(cfg.timeoutMs, 60000) });
@@ -174,11 +224,11 @@ async function statusImpl(cfg) {
     durationMs: Date.now() - started,
   };
 
-  if (result.timedOut) return { ...base, credential: localKey ? "plugin" : "unknown", error: "ssh timeout" };
+  if (result.timedOut) return { ...base, credential: keySource, error: "ssh timeout" };
   if (result.code !== 0) {
     return {
       ...base,
-      credential: localKey ? "plugin" : "unknown",
+      credential: keySource,
       error: (result.stderr || result.stdout || "ssh failed").trim(),
       exitCode: result.code,
     };
@@ -186,24 +236,26 @@ async function statusImpl(cfg) {
 
   const parsed = parseJsonObject(result.stdout);
   if (!parsed) {
-    return { ...base, ssh: "ok", credential: localKey ? "plugin" : "unknown", error: "invalid status output", raw: result.stdout.trim().slice(0, 2000) };
+    return { ...base, ssh: "ok", credential: keySource, error: "invalid status output", raw: result.stdout.trim().slice(0, 2000) };
   }
 
   const peerCredential = parsed.credential === "present" ? "present" : "missing";
-  const credential = localKey ? "plugin" : (peerCredential === "present" ? "peer-env" : "missing");
+  const credential = localKey ? keySource : (peerCredential === "present" ? "peer-env" : "missing");
   return {
     ...base,
     ok: true,
     ssh: "ok",
     ...parsed,
     credential,
+    keySource,
     peerCredential,
     durationMs: Date.now() - started,
   };
 }
 
-async function runImpl(cfg, args) {
-  const localKey = readApiKey(cfg);
+async function runImpl(cfg, config, args) {
+  const localKey = readApiKey(cfg, config);
+  const keySource = getConfigApiKey(config) ? "settings" : (localKey ? "plugin-local" : "missing");
   const payload = { task: args.task };
   if (args.json) payload.json = true;
   if (args.sessionId) payload.sessionId = args.sessionId;
@@ -227,13 +279,13 @@ async function runImpl(cfg, args) {
     timedOut: result.timedOut,
     truncated: result.truncated,
     durationMs: Date.now() - started,
-    credentialSource: localKey ? "plugin" : "peer-env-or-missing",
+    credentialSource: localKey ? keySource : "peer-env-or-missing",
     stdout: result.stdout,
     stderr: result.stderr,
   };
 }
 
-function createStatusTool(cfg) {
+function createStatusTool(cfg, config) {
   return {
     name: "bridge_status",
     description:
@@ -244,12 +296,12 @@ function createStatusTool(cfg) {
       render: (_args, value) => [{ type: "text", text: JSON.stringify(value, null, 2) }],
     },
     async execute() {
-      return statusImpl(cfg);
+      return statusImpl(cfg, config);
     },
   };
 }
 
-function createRunTool(cfg) {
+function createRunTool(cfg, config) {
   return {
     name: "bridge_run",
     description:
@@ -276,7 +328,7 @@ function createRunTool(cfg) {
       if (args.sessionId && !/^[A-Za-z0-9._-]{1,128}$/.test(args.sessionId)) {
         return { ok: false, error: "invalid sessionId", peer: cfg.peer };
       }
-      return runImpl(cfg, { ...args, task });
+      return runImpl(cfg, config, { ...args, task });
     },
   };
 }
@@ -381,7 +433,7 @@ function registerWebRoutes(ctx, cfg) {
   });
 }
 
-function startSettingsServer(ctx, cfg) {
+function startSettingsServer(ctx, cfg, config) {
   if (!cfg.settingsPort) return null;
   const token = randomBytes(16).toString("hex");
   const html = SETTINGS_HTML
@@ -407,7 +459,7 @@ function startSettingsServer(ctx, cfg) {
         sendJson(res, 200, {
           ok: true,
           peer: cfg.peer,
-          hasKey: Boolean(readApiKey(cfg)),
+          hasKey: Boolean(readApiKey(cfg, config)),
           settingsPort: cfg.settingsPort,
         });
         return;
@@ -434,7 +486,7 @@ function startSettingsServer(ctx, cfg) {
       }
 
       if (req.method === "POST" && pathname === "/dsh-bridge/test") {
-        const status = await statusImpl(cfg);
+        const status = await statusImpl(cfg, config);
         sendJson(res, 200, status);
         return;
       }
@@ -471,8 +523,8 @@ export function apply(ctx, config = {}) {
   if (tools && typeof tools.register === "function") {
     const disposers = [];
     try {
-      disposers.push(tools.register(createStatusTool(cfg)));
-      disposers.push(tools.register(createRunTool(cfg)));
+      disposers.push(tools.register(createStatusTool(cfg, config)));
+      disposers.push(tools.register(createRunTool(cfg, config)));
       log(ctx, "info", "registered bridge_status and bridge_run for peer " + cfg.peer + " (" + cfg.sshHost + ")");
     } catch (error) {
       log(ctx, "warn", "tool registration failed: " + String(error?.message || error));
@@ -488,10 +540,8 @@ export function apply(ctx, config = {}) {
     log(ctx, "warn", "tools service unavailable; bridge tools not registered");
   }
 
-  registerWebRoutes(ctx, cfg);
-
   try {
-    if (cfg.settingsPort > 0) startSettingsServer(ctx, cfg);
+    if (cfg.settingsPort > 0) startSettingsServer(ctx, cfg, config);
   } catch (error) {
     log(ctx, "warn", "settings server failed to start: " + String(error?.message || error));
   }

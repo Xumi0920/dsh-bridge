@@ -1,9 +1,12 @@
 # Copy these values into the peer's profile if you do not want to edit
 # the bundle patch directly.
+# Prefer editing the native Plugins form in DSH.
 peer: g16
 sshHost: g16
+sshUser: ''
+sshIdentityFile: ''
 remoteWrapper: 'C:\dsh-bridge\run-headless.ps1'
 remoteRepo: 'G:\DSH WORK'
 timeoutMs: 180000
-maxOutputBytes: 65536
+maxOutputBytes: 262144
 settingsPort: 8797
