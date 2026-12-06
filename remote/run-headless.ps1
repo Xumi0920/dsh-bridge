@@ -2,6 +2,7 @@ param(
     [switch]$Status,
     [switch]$Json,
     [string]$SessionId,
+    [string]$Protocol,
     [string]$Cli = "F:\Deepseek Harness\resources\runtime\cli\bin\dsh.cmd",
     [string]$Repo = "G:\DSH WORK"
 )
@@ -43,28 +44,48 @@ if ($Status) {
 }
 
 if (-not $resolvedCli) {
-    Write-Error "DSH CLI not found. Set -Cli or install the DSH desktop app."
+    [pscustomobject]@{ ok = $false; error = "DSH_CLI_NOT_FOUND" } | ConvertTo-Json -Compress
+    exit 2
+}
+
+$reader = New-Object System.IO.StreamReader([Console]::OpenStandardInput(), [Text.Encoding]::UTF8)
+$raw = $reader.ReadToEnd()
+
+if ($Protocol -eq "json") {
+    try {
+        $payload = $raw | ConvertFrom-Json
+    } catch {
+        [pscustomobject]@{ ok = $false; error = "BAD_JSON_INPUT" } | ConvertTo-Json -Compress
+        exit 2
+    }
+    if ($payload.apiKey) {
+        $env:DEEPSEEK_API_KEY = [string]$payload.apiKey
+        $credential = "present"
+    }
+    if ($payload.json -eq $true) { $Json = $true }
+    if ($payload.sessionId) { $SessionId = [string]$payload.sessionId }
+    $task = [string]$payload.task
+} else {
+    $task = $raw
+}
+
+if (-not $task.Trim()) {
+    [pscustomobject]@{ ok = $false; error = "EMPTY_TASK" } | ConvertTo-Json -Compress
     exit 2
 }
 
 if (-not $env:DEEPSEEK_API_KEY -and $userKey) {
     $env:DEEPSEEK_API_KEY = $userKey
+    $credential = "present"
 }
 
 if ($credential -ne "present") {
     [pscustomobject]@{
         ok    = $false
         error = "MISSING_CREDENTIAL"
-        hint  = "Set DEEPSEEK_API_KEY as a user environment variable on this peer."
+        hint  = "Set the key in the DSH Bridge plugin settings, or set DEEPSEEK_API_KEY on this peer."
     } | ConvertTo-Json -Compress
     exit 3
-}
-
-$reader = New-Object System.IO.StreamReader([Console]::OpenStandardInput(), [Text.Encoding]::UTF8)
-$task = $reader.ReadToEnd()
-if (-not $task.Trim()) {
-    Write-Error "empty task"
-    exit 2
 }
 
 Set-Location -LiteralPath $Repo

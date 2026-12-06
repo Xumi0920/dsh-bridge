@@ -6,3 +6,4 @@ remoteWrapper: 'C:\dsh-bridge\run-headless.ps1'
 remoteRepo: 'G:\DSH WORK'
 timeoutMs: 180000
 maxOutputBytes: 65536
+settingsPort: 8797

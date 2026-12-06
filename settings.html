@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DSH Bridge</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { margin: 0; font: 14px/1.6 "Segoe UI", system-ui, sans-serif; background: #0f1115; color: #e7e9ee; }
+  main { max-width: 640px; margin: 0 auto; padding: 32px 20px 60px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  h2 { font-size: 14px; margin: 0 0 10px; color: #aeb4c0; }
+  .sub { color: #8f96a3; margin: 0 0 22px; }
+  .card { background: #171a21; border: 1px solid #272c36; border-radius: 12px; padding: 18px; margin: 14px 0; }
+  label { display: block; font-size: 12px; color: #aeb4c0; margin-bottom: 6px; }
+  input { width: 100%; box-sizing: border-box; padding: 10px 12px; border-radius: 8px; border: 1px solid #333a46; background: #0f1115; color: #e7e9ee; font: inherit; }
+  .row { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
+  button { border: 0; border-radius: 8px; padding: 8px 14px; background: #4c8dff; color: white; font: inherit; cursor: pointer; }
+  button.secondary { background: #2a303b; color: #d7dbe4; }
+  button:disabled { opacity: .55; cursor: default; }
+  .status { margin: 12px 0 0; color: #aeb4c0; font-size: 13px; }
+  pre { margin: 0; padding: 12px; border-radius: 8px; background: #0f1115; border: 1px solid #272c36; overflow: auto; min-height: 60px; white-space: pre-wrap; word-break: break-word; color: #cfe0ff; }
+  .note { color: #8f96a3; font-size: 12px; margin-top: 18px; }
+  code { color: #cfe0ff; }
+</style>
+</head>
+<body>
+<main>
+  <h1>DSH Bridge</h1>
+  <p class="sub">Peer: <strong>__PEER__</strong> · Settings port: __PORT__</p>
+
+  <section class="card">
+    <label for="key">DEEPSEEK_API_KEY</label>
+    <input id="key" type="password" autocomplete="off" spellcheck="false" placeholder="sk-...">
+    <div class="row">
+      <button id="save">保存</button>
+      <button id="clear" class="secondary">清除</button>
+      <button id="test" class="secondary">测试连接</button>
+    </div>
+    <p id="status" class="status">加载中...</p>
+  </section>
+
+  <section class="card">
+    <h2>最近测试</h2>
+    <pre id="out">（未测试）</pre>
+  </section>
+
+  <p class="note">
+    Key 仅保存在本机受用户 ACL 保护的 <code>~/.dsh/dsh-bridge/secret.json</code>，
+    不写入 Git、config 或日志。运行任务时通过 SSH stdin 发送到对端，仅注入本次子进程。
+  </p>
+</main>
+<script>
+(function () {
+  var TOKEN = "__TOKEN__";
+  var keyInput = document.getElementById("key");
+  var statusEl = document.getElementById("status");
+  var out = document.getElementById("out");
+
+  function setStatus(text) { statusEl.textContent = text; }
+
+  async function refresh() {
+    try {
+      var response = await fetch("/dsh-bridge/status", { cache: "no-store", credentials: "same-origin" });
+      var data = await response.json();
+      setStatus("本机 key：" + (data.hasKey ? "已保存" : "未保存") + " · peer：" + data.peer);
+    } catch (error) {
+      setStatus("状态读取失败：" + String(error && error.message || error));
+    }
+  }
+
+  async function save() {
+    var key = keyInput.value.trim();
+    if (!key) { setStatus("请先粘贴 key"); return; }
+    try {
+      var response = await fetch("/dsh-bridge/key", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "content-type": "application/json", "x-bridge-token": TOKEN },
+        body: JSON.stringify({ key: key })
+      });
+      var data = await response.json();
+      if (!response.ok || !data.ok) throw new Error(data.error || "保存失败");
+      keyInput.value = "";
+      setStatus("已保存到本机");
+    } catch (error) {
+      setStatus("保存失败：" + String(error && error.message || error));
+    }
+  }
+
+  async function clear() {
+    try {
+      var response = await fetch("/dsh-bridge/key", {
+        method: "DELETE",
+        credentials: "same-origin",
+        headers: { "x-bridge-token": TOKEN }
+      });
+      var data = await response.json();
+      if (!response.ok || !data.ok) throw new Error(data.error || "清除失败");
+      keyInput.value = "";
+      setStatus("已清除本机 key");
+    } catch (error) {
+      setStatus("清除失败：" + String(error && error.message || error));
+    }
+  }
+
+  async function test() {
+    out.textContent = "测试中...";
+    try {
+      var response = await fetch("/dsh-bridge/test", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "content-type": "application/json", "x-bridge-token": TOKEN },
+        body: "{}"
+      });
+      var data = await response.json();
+      out.textContent = JSON.stringify(data, null, 2);
+    } catch (error) {
+      out.textContent = "测试失败：" + String(error && error.message || error);
+    }
+  }
+
+  document.getElementById("save").addEventListener("click", save);
+  document.getElementById("clear").addEventListener("click", clear);
+  document.getElementById("test").addEventListener("click", test);
+  refresh();
+})();
+</script>
+</body>
+</html>
